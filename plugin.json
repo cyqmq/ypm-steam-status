@@ -1,0 +1,45 @@
+{
+  "id": "cyqmq.steam-status",
+  "name": "Steam 状态",
+  "version": "0.2.0",
+  "description": "把正在听的歌实时同步到 Steam 状态。插件会自动拉起内置的桥接程序（无需手动运行）。",
+  "author": "cyqmq",
+  "repository": "https://github.com/cyqmq/ypm-steam-status",
+  "icon": "icon.png",
+  "minAppVersion": "3.1.0",
+  "main": "index.js",
+  "permissions": {
+    "network": ["127.0.0.1"],
+    "process": ["bridge/ypm-steam-bridge.exe"],
+    "player": ["state"]
+  },
+  "settings": [
+    {
+      "key": "statusFormat",
+      "label": "状态模板",
+      "help": "支持 {song} {artist} {album} {sep}；留空用默认「正在听：{song} - {artist}」"
+    },
+    {
+      "key": "clearOnPause",
+      "label": "暂停时清除状态",
+      "type": "select",
+      "default": "",
+      "help": "开：暂停播放时清掉 Steam 状态；关：暂停时仍显示歌名",
+      "options": [
+        { "value": "", "label": "开" },
+        { "value": "off", "label": "关" }
+      ]
+    },
+    {
+      "key": "pauseWhenRealGame",
+      "label": "玩真实 Steam 游戏时暂停推送",
+      "type": "select",
+      "default": "",
+      "help": "开：本账号在玩真实 Steam 游戏时不覆盖其游戏状态；关：始终推送音乐状态",
+      "options": [
+        { "value": "", "label": "开" },
+        { "value": "off", "label": "关" }
+      ]
+    }
+  ]
+}

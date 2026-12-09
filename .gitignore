@@ -1,0 +1,10 @@
+# 构建产物
+bin/
+obj/
+publish/
+
+# 本地临时
+.mingit/
+mingit.zip
+*.user
+.vs/

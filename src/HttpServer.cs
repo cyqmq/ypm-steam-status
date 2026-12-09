@@ -1,0 +1,186 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+namespace YpmSteamBridge;
+
+/// <summary>
+/// 回环 HTTP 服务：
+///   · POST /status      —— 插件把播放状态推过来（NDJSON，见 plugin/index.js）；
+///   · POST /login/qr    —— 插件在 YesPlayMusic 界面里点「登录」后，请桥接开始一次扫码登录会话；
+///   · GET  /login/status —— 插件轮询登录状态 / 扫码会话状态；
+///   · POST /login/out  —— 界面「退出登录」。
+/// 只监听 127.0.0.1，不联网。同时保留命名管道 MessageServer 供手动联调。
+/// </summary>
+public sealed class HttpServer : IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    private readonly HttpListener _listener = new();
+    private readonly CancellationTokenSource _cts = new();
+    private readonly SteamSession _session;
+    private readonly Config _config;
+    private Task? _loop;
+
+    public HttpServer(SteamSession session, Config config)
+    {
+        _session = session;
+        _config = config;
+    }
+
+    /// <summary>每收到一条完整消息就触发（已在后台任务中调用，勿阻塞）。</summary>
+    public event Action<PlaybackState>? MessageReceived;
+
+    public bool Start()
+    {
+        try
+        {
+            _listener.Prefixes.Add(Config.HttpPrefix);
+            _listener.Start();
+            Logger.Info($"HTTP 监听 {Config.HttpPrefix}（插件推状态 / 触发扫码登录）");
+            _loop = Task.Run(LoopAsync);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"无法启动 HTTP 监听: {ex.Message}");
+            return false;
+        }
+    }
+
+    private async Task LoopAsync()
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await _listener.GetContextAsync();
+            }
+            catch
+            {
+                break; // 停止监听
+            }
+            _ = Task.Run(() => HandleAsync(ctx));
+        }
+    }
+
+    private async Task HandleAsync(HttpListenerContext ctx)
+    {
+        try
+        {
+            var req = ctx.Request;
+            var res = ctx.Response;
+
+            if (req.HttpMethod == "POST" && req.Url?.AbsolutePath == "/status")
+            {
+                using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
+                var body = await reader.ReadToEndAsync().ConfigureAwait(false);
+                foreach (var line in body.Split('\n'))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
+                    {
+                        var msg = JsonSerializer.Deserialize<PlaybackState>(line, Json);
+                        if (msg is not null) MessageReceived?.Invoke(msg);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn($"无法解析的状态行: {ex.Message}");
+                    }
+                }
+                await WriteJsonAsync(res, 200, new { ok = true }).ConfigureAwait(false);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && req.Url?.AbsolutePath == "/login/qr")
+            {
+                await HandleStartQrLoginAsync(res).ConfigureAwait(false);
+                return;
+            }
+
+            if (req.HttpMethod == "GET" && req.Url?.AbsolutePath == "/login/status")
+            {
+                await WriteJsonAsync(res, 200, new
+                {
+                    loggedIn = _session.IsLoggedOn,
+                    accountName = _session.CurrentUsername,
+                    qr = new
+                    {
+                        _session.QrLogin.State,
+                        challengeUrl = _session.QrLogin.ChallengeUrl,
+                        error = _session.QrLogin.Error,
+                    },
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && req.Url?.AbsolutePath == "/login/out")
+            {
+                _session.LogOff();
+                _config.ClearSession();
+                Logger.Info("已退出 Steam 登录（界面触发），已清除保存的会话");
+                await WriteJsonAsync(res, 200, new { ok = true }).ConfigureAwait(false);
+                return;
+            }
+
+            // 其余 GET（含无参 health 探测）返回 200
+            res.StatusCode = 200;
+            res.Close();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"HTTP 请求处理异常: {ex.Message}");
+            try
+            {
+                ctx.Response.Close();
+            }
+            catch
+            {
+                // 忽略
+            }
+        }
+    }
+
+    private async Task HandleStartQrLoginAsync(HttpListenerResponse res)
+    {
+        Logger.Info("收到扫码登录请求（插件界面触发）");
+        var (ok, challengeUrl, error) = await _session.StartQrLoginAsync().ConfigureAwait(false);
+        await WriteJsonAsync(res, 200, new
+        {
+            ok,
+            challengeUrl,
+            error,
+            state = _session.QrLogin.State,
+        }).ConfigureAwait(false);
+    }
+
+    private static async Task WriteJsonAsync(HttpListenerResponse res, int status, object payload)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, Json);
+        res.StatusCode = status;
+        res.ContentType = "application/json; charset=utf-8";
+        res.ContentLength64 = bytes.Length;
+        if (bytes.Length > 0) await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        res.Close();
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        try
+        {
+            _listener.Stop();
+        }
+        catch
+        {
+            // 忽略
+        }
+        _listener.Close();
+        _cts.Dispose();
+    }
+}
