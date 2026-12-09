@@ -6,5 +6,6 @@ publish/
 # 本地临时
 .mingit/
 mingit.zip
+*.zip
 *.user
 .vs/
