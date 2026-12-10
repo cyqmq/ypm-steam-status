@@ -24,12 +24,14 @@ public sealed class HttpServer : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly SteamSession _session;
     private readonly Config _config;
+    private readonly string _instance;
     private Task? _loop;
 
-    public HttpServer(SteamSession session, Config config)
+    public HttpServer(SteamSession session, Config config, string instance)
     {
         _session = session;
         _config = config;
+        _instance = instance;
     }
 
     /// <summary>每收到一条完整消息就触发（已在后台任务中调用，勿阻塞）。</summary>
@@ -126,6 +128,30 @@ public sealed class HttpServer : IDisposable
                 _config.ClearSession();
                 Logger.Info("已退出 Steam 登录（界面触发），已清除保存的会话");
                 await WriteJsonAsync(res, 200, new { ok = true }).ConfigureAwait(false);
+                return;
+            }
+
+            // 插件发现"另一个桥接实例"在占用端口时，让旧实例先退出（释放 exe 文件锁，
+            // 否则 YPM 更新/重装时删不掉还在运行的 exe，报"安装失败"）。
+            if (req.HttpMethod == "POST" && req.Url?.AbsolutePath == "/exit")
+            {
+                Logger.Info("收到退出请求（插件准备接管端口）");
+                try
+                {
+                    await WriteJsonAsync(res, 200, new { ok = true }).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _ = Task.Run(() => Environment.Exit(0)); // 先回响应再退，避免客户端读到连接被重置
+                }
+                return;
+            }
+
+            // 本实例的唯一标识（插件 --instance 传入）。插件据此判断端口上在服务的桥接
+            // 是不是自己（临时副本 / 上次启动的实例），还是需要接管/退出的他人实例。
+            if (req.HttpMethod == "GET" && req.Url?.AbsolutePath == "/instance")
+            {
+                await WriteJsonAsync(res, 200, new { instance = _instance }).ConfigureAwait(false);
                 return;
             }
 

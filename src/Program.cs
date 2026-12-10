@@ -55,9 +55,14 @@ public static class Program
 
         if (hidden) Logger.Info("ypm-steam-bridge 以无窗口模式启动");
 
+        // 插件每次加载生成一个实例标识（--instance），桥接通过 /instance 原样带回。
+        // 插件据此判断"端口上在服务的桥接是不是我自己"，不是就让它退出（/exit）并接管，
+        // 避免把旧版本/手动运行的桥接当自己的复用——那会让宿主（YPM）在更新时杀不掉它。
+        var instance = GetArgValue(args, "--instance") ?? "";
+
         using var session = new SteamSession();
         var status = new StatusService(session, config);
-        using var http = new HttpServer(session, config);
+        using var http = new HttpServer(session, config, instance);
         using var pipe = new MessageServer(); // 保留命名管道，便于手动联调
 
         session.LoginSucceeded += () => status.OnLoginSucceeded();

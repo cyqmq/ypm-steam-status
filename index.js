@@ -12,6 +12,10 @@ const BASE = "http://127.0.0.1:47824";
 const HTTP = BASE + "/status";
 const BRIDGE_EXE = "bridge/ypm-steam-bridge.exe";
 
+// 本次插件加载的唯一标识。桥接（含它启动的临时副本）通过 /instance 原样带回，
+// 插件据此判断"端口上在服务的桥接是不是自己拉起的那个"。
+const INSTANCE = "ypm-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+
 let proc = null;        // host.spawn 返回的桥接进程
 let procDead = false;   // 桥接退出过（区分"没启动"和"崩了"）
 let linked = false;     // HTTP 是否可达
@@ -90,30 +94,83 @@ function toState({ track, playing, position } = {}, lyric = null) {
   return state;
 }
 
-async function ensureProc() {
-  // 先探测是否已有桥接在服务（例如上次插件重载后残留的进程）——有就直接复用，
-  // 避免重复拉起导致第二个进程因端口冲突而失效。
+// 端口上是否已有桥接在跑（HTTP 根路径任意请求返回 200 即算在跑）。
+async function bridgeAlive() {
   try {
     const r = await fetch(BASE, { method: "GET" });
-    if (r.ok) {
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+// 端口上桥接的实例标识；不是新版本桥接（或请求失败）时返回 ""。
+async function bridgeInstance() {
+  try {
+    const r = await fetch(BASE + "/instance", { method: "GET" });
+    if (!r.ok) return "";
+    const j = await r.json().catch(() => null);
+    return (j && typeof j.instance === "string") ? j.instance : "";
+  } catch {
+    return "";
+  }
+}
+
+// 请旧桥接实例退出。老版本桥接没有 /exit（会把任何请求都答成 200），
+// 所以不能只看返回码，要再探测一次端口是否真的空了来判断它是否支持。
+async function requestExitAndAwait(maxMs = 2500) {
+  try {
+    await fetch(BASE + "/exit", { method: "POST" });
+  } catch {
+    // 连接被重置（旧实例正在退出）：视为已退出
+    return true;
+  }
+  const start = Date.now();
+  while (Date.now() - start < maxMs) {
+    await sleep(300);
+    if (!(await bridgeAlive())) return true;
+  }
+  return false;
+}
+
+async function ensureProc() {
+  if (proc) return true;
+  if (spawnTries >= 3) return false;
+
+  // 端口上可能已有桥接在服务（上次插件重载后残留 / 手动运行过 exe / 旧版桥接没被杀掉）。
+  // 关键：不能直接复用。复用的进程不在当前宿主（YPM）的进程表里，插件更新/重载时宿主杀不到它，
+  // 运行中的 exe 会一直锁住插件目录，导致 YPM 更新时无法改名/删除插件目录 → 报「安装失败」。
+  // 正确做法：让旧实例退出（/exit），由本实例自己拉起，让宿主始终认识并管理这个进程。
+  if (await bridgeAlive()) {
+    const cur = await bridgeInstance();
+    if (cur === INSTANCE) {
+      // 已经是我们拉的（例如桥接进程崩了被宿主重启后端口上还是同一个实例）
       linked = true;
       procDead = false;
       return true;
     }
-  } catch {
-    // 还没有桥接在服务，继续走拉起
+    spawnTries = 0;
+    if (await requestExitAndAwait()) {
+      // 旧实例已退出，落到下面正常拉起
+    } else {
+      // 旧实例不支持 /exit（老版本 exe）：退而求其次复用，保证功能可用
+      linked = true;
+      procDead = false;
+      return true;
+    }
   }
-  if (proc) return true;
-  if (spawnTries >= 3) return false;
+
   spawnTries++;
   try {
     // --parent-pid：YesPlayMusic 的进程号（host.pid）。桥接发现宿主退出就自己结束，
     //   避免 YPM 崩溃后留下孤儿进程锁住 exe（会挡住更新/卸载）。
     // --data-dir：桥接的令牌/配置存到插件数据目录（卸载插件时 YPM 会自动删掉整个目录，不留残留）。
+    // --instance：本插件加载的标识，桥接经 /instance 带回，供插件判断进程归属。
     proc = await host.spawn(BRIDGE_EXE, [
       "--hidden",
       "--parent-pid", String(host.pid),
       "--data-dir", host.dataDir + "/bridge",
+      "--instance", INSTANCE,
     ]);
   } catch (e) {
     proc = null;
