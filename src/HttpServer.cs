@@ -112,6 +112,9 @@ public sealed class HttpServer : IDisposable
                     loggedIn = _session.IsLoggedOn,
                     loggingIn = _session.IsLoggingIn,
                     accountName = _session.CurrentUsername,
+                    // 最近一次自动登录失败的具体原因（令牌失效/需验证码/账号被限制等），
+                    // 插件据此把「为什么没登录」提示给用户，而不是只显示一个「未登录」。
+                    loginError = _session.LoginError,
                     qr = new
                     {
                         _session.QrLogin.State,

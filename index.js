@@ -20,8 +20,11 @@ let proc = null;        // host.spawn 返回的桥接进程
 let procDead = false;   // 桥接退出过（区分"没启动"和"崩了"）
 let linked = false;     // HTTP 是否可达
 let spawnTries = 0;
+let spawnCooldownTimer = null; // spawnTries 满后进入冷却，到期重置（不永久放弃）
+let spawnToastShown = false;   // 每个冷却周期只弹一次「启动失败」提示，避免刷屏
 let retryTimer = null;
 let started = false;
+let loginErrorNotified = false; // 「未登录原因」提示只弹一次/登录周期
 
 // ── 歌词行跟踪 ──
 // Steam 状态是静态字符串，歌词却逐行随时间变化。插件按本地时钟估算当前播放位置，
@@ -135,7 +138,19 @@ async function requestExitAndAwait(maxMs = 2500) {
 
 async function ensureProc() {
   if (proc) return true;
-  if (spawnTries >= 3) return false;
+  if (spawnTries >= 3) {
+    // 失败过多：不永久放弃。进入 30s 冷却后重置重试计数，避免「重载插件前永不重试」。
+    // 场景：杀毒扫描/瞬时文件锁导致 host.spawn 抛错，冷却后会自动恢复，无需重载插件。
+    if (spawnCooldownTimer == null) {
+      spawnCooldownTimer = setTimeout(() => {
+        spawnCooldownTimer = null;
+        spawnTries = 0;
+        spawnToastShown = false; // 下一轮允许再提示一次
+        ensureRetry();           // 若当前没有重试循环，主动触发一次
+      }, 30000);
+    }
+    return false;
+  }
 
   // 端口上可能已有桥接在服务（上次插件重载后残留 / 手动运行过 exe / 旧版桥接没被杀掉）。
   // 关键：不能直接复用。复用的进程不在当前宿主（YPM）的进程表里，插件更新/重载时宿主杀不到它，
@@ -174,7 +189,10 @@ async function ensureProc() {
     ]);
   } catch (e) {
     proc = null;
-    host.ui.toast("Steam 桥接启动失败：请①在插件菜单勾选「允许运行本机程序」；②若用的是 lite 版，需安装 .NET 8 运行时（或改用 full 版）");
+    if (!spawnToastShown) {
+      spawnToastShown = true; // 每个冷却周期只提示一次，避免失败时反复刷 toast
+      host.ui.toast("Steam 桥接启动失败：请①在插件菜单勾选「允许运行本机程序」；②若用的是 lite 版，需安装 .NET 8 运行时（或改用 full 版）");
+    }
     return false;
   }
   // 桥接退出（或崩溃）：清空状态，稍后重试拉起
@@ -270,6 +288,7 @@ function ensureRetry() {
     if (procDead) {
       procDead = false;
       spawnTries = 0;
+      spawnToastShown = false;
     }
     await pump();
   }, 3000);
@@ -298,10 +317,11 @@ async function httpJson(method, path, body) {
 async function loginStatus() {
   try {
     const s = await httpJson("GET", "/login/status");
-    return { reachable: true, ...s };
+    // loginError 缺省为空串：老版本桥接可能没有这个字段，统一成字符串避免 undefined
+    return { reachable: true, loginError: "", ...s };
   } catch {
     // 桥接还没起来（进程冷启动中 / HTTP 未监听）：标记不可达，调用方据此决定继续等
-    return { reachable: false, loggedIn: false, loggingIn: false, accountName: "", qr: { state: "idle", challengeUrl: "", error: "" } };
+    return { reachable: false, loggedIn: false, loggingIn: false, accountName: "", loginError: "", qr: { state: "idle", challengeUrl: "", error: "" } };
   }
 }
 
@@ -330,8 +350,19 @@ export async function account() {
   const deadline = Date.now() + 15000; // 最长等 15s（桥接冷启动 + Steam 连接 + 令牌登录）
   for (;;) {
     const s = await loginStatus();
-    if (s.loggedIn) return { id: s.accountName || "steam", name: s.accountName || "Steam" };
-    if (s.reachable && !s.loggingIn) return null; // 桥接已就绪且明确未登录
+    if (s.loggedIn) {
+      loginErrorNotified = false; // 登录成功：之后若再失败可重新提示一次
+      return { id: s.accountName || "steam", name: s.accountName || "Steam" };
+    }
+    if (s.reachable && !s.loggingIn) {
+      // 桥接已就绪且明确未登录：把具体原因提示一次，而不是只让用户看到「未登录」。
+      // （令牌失效 / 需要邮箱验证码 / 账号被 Steam 限制 / 无法连接 Steam 服务器 等）
+      if (s.loginError && !loginErrorNotified) {
+        loginErrorNotified = true;
+        host.ui.toast("Steam 未登录：" + s.loginError);
+      }
+      return null;
+    }
     if (Date.now() >= deadline) return null;
     await sleep(800);
   }
