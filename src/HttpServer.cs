@@ -20,7 +20,7 @@ public sealed class HttpServer : IDisposable
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    private readonly HttpListener _listener = new();
+    private HttpListener _listener = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly SteamSession _session;
     private readonly Config _config;
@@ -39,18 +39,49 @@ public sealed class HttpServer : IDisposable
 
     public bool Start()
     {
-        try
+        // 另一个桥接实例可能正在退出、尚未释放端口（插件重载/更新时的交接窗口）。
+        // 重试几秒再放弃；确实抢不到才失败——调用方据此退出本进程，避免留下
+        // "既连 Steam 又锁着 exe"的僵尸桥接（会挡住插件更新/卸载，也白占资源）。
+        //
+        // 注意：必须每次用全新的 HttpListener。HttpListener.Start() 失败一次后，旧对象内部
+        // 已被 dispose，直接重试同一个对象会抛 ObjectDisposedException（实测：第一次报
+        // "端口被占用"，第二次就变成 "Cannot access a disposed object"）。
+        for (var attempt = 1; ; attempt++)
         {
-            _listener.Prefixes.Add(Config.HttpPrefix);
-            _listener.Start();
-            Logger.Info($"HTTP 监听 {Config.HttpPrefix}（插件推状态 / 触发扫码登录）");
-            _loop = Task.Run(LoopAsync);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Logger.Error($"无法启动 HTTP 监听: {ex.Message}");
-            return false;
+            try { _listener.Close(); } catch { /* 忽略 */ }
+            _listener = new HttpListener();
+            try
+            {
+                _listener.Prefixes.Add(Config.HttpPrefix);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"无法配置 HTTP 监听: {ex.Message}");
+                return false;
+            }
+            try
+            {
+                _listener.Start();
+                Logger.Info($"HTTP 监听 {Config.HttpPrefix}（插件推状态 / 触发扫码登录）");
+                _loop = Task.Run(LoopAsync);
+                return true;
+            }
+            catch (HttpListenerException ex)
+            {
+                // 端口被占用 / 前缀冲突（另一个实例已注册同一前缀）
+                if (attempt >= 10)
+                {
+                    Logger.Error($"HTTP 监听失败：端口 {Config.HttpPort} 已被另一个桥接实例占用（{ex.Message}）");
+                    return false;
+                }
+                Logger.Warn($"端口 {Config.HttpPort} 被占用，等待另一个实例释放（{attempt}/10）...");
+                Thread.Sleep(500);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"无法启动 HTTP 监听: {ex.Message}");
+                return false;
+            }
         }
     }
 

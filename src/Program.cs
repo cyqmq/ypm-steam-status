@@ -86,7 +86,14 @@ public static class Program
         var hasToken = !string.IsNullOrEmpty(config.GetRefreshToken())
                        && !string.IsNullOrEmpty(config.SteamUsername);
         if (hasToken) session.IsLoggingIn = true;
-        http.Start();
+        if (!http.Start())
+        {
+            // 抢不到端口（另一个桥接实例已在服务，通常是上次加载残留的实例还没退干净）：
+            // 本实例已无用，立刻退出并释放 exe 文件锁——否则会留下一个既连 Steam、
+            // 又锁着 exe 的"僵尸"桥接（挡住插件更新/卸载，且任务管理器里出现两个桥接进程）。
+            Logger.Info("HTTP 端口已被占用（另一个桥接实例在服务），本实例退出");
+            return;
+        }
         pipe.MessageReceived += status.Apply;
         pipe.Start();
 
