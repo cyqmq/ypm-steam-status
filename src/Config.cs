@@ -36,18 +36,25 @@ public sealed class Config
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static string DirPath
-    {
-        get
-        {
-            var appData = Environment.GetFolderPath(
-                OperatingSystem.IsWindows() ? Environment.SpecialFolder.LocalApplicationData
-                                            : Environment.SpecialFolder.ApplicationData);
-            return Path.Combine(appData, "ypm-steam-bridge");
-        }
-    }
+    private static readonly string DefaultDirPath = Path.Combine(
+        Environment.GetFolderPath(
+            OperatingSystem.IsWindows() ? Environment.SpecialFolder.LocalApplicationData
+                                        : Environment.SpecialFolder.ApplicationData),
+        "ypm-steam-bridge");
+
+    /// <summary>
+    /// 配置目录。插件模式经 --data-dir 指向「插件数据目录/桥接」——卸载插件时 YesPlayMusic 会删除整个
+    /// 插件数据目录，登录令牌随之自动清除，不会残留。独立运行（--login / 手动）用旧默认路径。
+    /// </summary>
+    public static string DirPath { get; private set; } = DefaultDirPath;
 
     public static string FilePath => Path.Combine(DirPath, "config.json");
+
+    /// <summary>由 Program 在解析 --data-dir 后调用；必须在 Load() 之前。</summary>
+    public static void SetDataDir(string? path)
+    {
+        if (!string.IsNullOrWhiteSpace(path)) DirPath = path;
+    }
 
     public static Config Load()
     {
@@ -60,6 +67,30 @@ public sealed class Config
         {
             Logger.Warn($"配置文件读取失败，使用默认配置: {ex.Message}");
         }
+
+        // 迁移：旧版本把配置放在 %LocalAppData%\ypm-steam-bridge。首次以插件数据目录运行且旧文件存在时，
+        // 把它搬过去并删除旧位置，确保之后卸载插件时不会残留登录令牌（这是"自动解决"的一部分）。
+        if (!string.Equals(DirPath, DefaultDirPath, StringComparison.OrdinalIgnoreCase))
+        {
+            var legacyPath = Path.Combine(DefaultDirPath, "config.json");
+            if (File.Exists(legacyPath))
+            {
+                try
+                {
+                    Directory.CreateDirectory(DirPath);
+                    File.Copy(legacyPath, FilePath, overwrite: true);
+                    Logger.Info("已把登录会话迁移到插件数据目录（旧位置已清除）");
+                    try { Directory.Delete(DefaultDirPath, recursive: true); } catch { /* 忽略 */ }
+                    var migrated = JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath), Json);
+                    if (migrated is not null) return migrated;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"迁移配置文件失败: {ex.Message}");
+                }
+            }
+        }
+
         return new Config();
     }
 

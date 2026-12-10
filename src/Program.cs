@@ -12,6 +12,10 @@ public static class Program
         var hidden = args.Contains("--hidden");
         var loginOnly = args.Contains("--login");
 
+        // 插件会传 --data-dir（插件数据目录）和 --parent-pid（YesPlayMusic 的 PID）。
+        var dataDir = GetArgValue(args, "--data-dir");
+        if (dataDir is not null) Config.SetDataDir(dataDir);
+
         if (hidden) HideConsole();
 
         try
@@ -24,6 +28,11 @@ public static class Program
         }
 
         var config = Config.Load();
+
+        // 父进程看门狗：宿主（YesPlayMusic）退出则桥接自动结束。防止 YPM 崩溃后留下孤儿桥接进程
+        // 锁住 bridge/ypm-steam-bridge.exe（会挡住插件的更新/卸载）。
+        if (int.TryParse(GetArgValue(args, "--parent-pid"), out var ppid))
+            _ = Task.Run(() => WatchParentAsync(ppid));
 
         // 一次性登录：扫码或账号密码，存令牌后退出。之后由插件自动拉起桥接（--hidden），不再需要输入。
         if (loginOnly)
@@ -234,6 +243,34 @@ public static class Program
 
         Console.WriteLine("（若无法扫码，可复制此链接自行生成二维码后扫描:）");
         Console.WriteLine(url);
+    }
+
+    /// <summary>读取形如 "--key value" 或 "--key=value" 的参数值；没有则返回 null。</summary>
+    private static string? GetArgValue(string[] args, string name)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == name && i + 1 < args.Length) return args[i + 1];
+            if (args[i].StartsWith(name + "=", StringComparison.Ordinal))
+                return args[i][(name.Length + 1)..];
+        }
+        return null;
+    }
+
+    /// <summary>阻塞直到指定进程退出，然后结束本进程（父进程看门狗）。</summary>
+    private static async Task WatchParentAsync(int pid)
+    {
+        try
+        {
+            using var parent = Process.GetProcessById(pid);
+            await Task.Run(() => parent.WaitForExit());
+        }
+        catch
+        {
+            // 宿主进程号已失效（早已退出）
+        }
+        Logger.Info("宿主（YesPlayMusic）已退出，桥接自动结束");
+        Environment.Exit(0);
     }
 
     /// <summary>不回显地读取密码。</summary>

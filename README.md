@@ -93,7 +93,7 @@ dotnet publish -c Release -r win-x64 --self-contained true `
 3. 打开**手机 Steam App** → 顶部菜单/头像 → **「扫码登录」(Scan QR code)** → 对着屏幕上 YesPlayMusic 里的二维码扫一下 → 在手机上**确认登录**；
 4. 登录成功，二维码消失，⋯ 菜单变成「退出登录」。
 
-桥接程序会在后台自动完成登录并把刷新令牌加密存到 `%LocalAppData%\ypm-steam-bridge\config.json`（Windows 用 DPAPI）。**之后插件自动拉起桥接并免登录**，无需再操作。
+桥接程序会在后台自动完成登录，并把刷新令牌加密存到**插件数据目录** `%APPDATA%\YesPlayMusic\plugin-data\cyqmq.steam-status\bridge\config.json`（Windows 用 DPAPI 加密）。**卸载插件时该目录会被自动删除，不会残留登录令牌。**之后插件自动拉起桥接并免登录，无需再操作。
 
 > 前提：插件已经**勾选「允许运行本机程序」**（否则登录时会提示）。`⋯ 菜单 → 登录` 这个入口，只要插件导出了 `signIn`/`account`/`signOut` 就会出现——和是不是音乐来源无关。
 
@@ -138,7 +138,7 @@ dotnet publish -c Release -r win-x64 --self-contained true `
 
 ## 配置
 
-`config.json`（`%LocalAppData%\ypm-steam-bridge\config.json`）：
+`config.json`（插件模式在 `%APPDATA%\YesPlayMusic\plugin-data\cyqmq.steam-status\bridge\config.json`；命令行独立运行 `%LocalAppData%\ypm-steam-bridge\config.json`）：
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
@@ -150,6 +150,14 @@ dotnet publish -c Release -r win-x64 --self-contained true `
 
 > 状态文字按 UTF-8 最多 128 字节（Steam 限制），超长自动截断；控制字符会被清洗。
 > 插件设置里的「状态模板」若填了，会**覆盖**桥接程序的 `Template`。
+
+---
+
+## 更新 / 卸载（自动处理，无需手动）
+
+- **更新插件**：桥接程序随插件目录一起更新。更新前 YesPlayMusic 会停止插件（桥接子进程随之结束），替换 `bridge/ypm-steam-bridge.exe` 后重新拉起新版。令牌存在**插件数据目录**，更新不会丢登录。
+- **卸载插件**：整个插件目录被删除，`bridge/ypm-steam-bridge.exe` 一并删除；令牌随插件数据目录 `%APPDATA%\YesPlayMusic\plugin-data\cyqmq.steam-status\` 一起删除，**不会残留**。
+- **YPM 崩溃后**：桥接内置**父进程看门狗**（插件传 `--parent-pid`），发现 YesPlayMusic 退出就自动结束，不会留下孤儿进程锁住 exe（那会挡住更新/卸载）。
 
 ---
 

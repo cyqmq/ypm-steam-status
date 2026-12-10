@@ -63,7 +63,14 @@ async function ensureProc() {
   if (spawnTries >= 3) return false;
   spawnTries++;
   try {
-    proc = await host.spawn(BRIDGE_EXE, ["--hidden"]);
+    // --parent-pid：YesPlayMusic 的进程号（host.pid）。桥接发现宿主退出就自己结束，
+    //   避免 YPM 崩溃后留下孤儿进程锁住 exe（会挡住更新/卸载）。
+    // --data-dir：桥接的令牌/配置存到插件数据目录（卸载插件时 YPM 会自动删掉整个目录，不留残留）。
+    proc = await host.spawn(BRIDGE_EXE, [
+      "--hidden",
+      "--parent-pid", String(host.pid),
+      "--data-dir", host.dataDir + "/bridge",
+    ]);
   } catch (e) {
     proc = null;
     host.ui.toast("Steam 桥接启动失败：请在插件菜单勾选「允许运行本机程序」后重新加载");
