@@ -45,6 +45,11 @@ public sealed class SteamSession : IDisposable
     public bool IsConnected => _client?.IsConnected ?? false;
     public bool IsLoggedOn { get; private set; }
 
+    /// <summary>正在用保存的令牌自动登录（启动时或断线重连后）。这段时间 <see cref="IsLoggedOn"/>
+    /// 可能还是 false，调用方不应据此断定"未登录"；HTTP /login/status 会把本状态报给插件，
+    /// 让插件继续等登录结果，而不是立即采信 loggedIn=false。</summary>
+    public bool IsLoggingIn { get; set; }
+
     /// <summary>本账号正在玩"真实 Steam 游戏"（此时不应覆盖它的游戏状态）。</summary>
     public bool IsRealGameActive { get; private set; }
     public string? LoginError { get; private set; }
@@ -126,12 +131,14 @@ public sealed class SteamSession : IDisposable
             LoginError = "已有登录流程在进行";
             return false;
         }
+        IsLoggingIn = true; // 覆盖启动自动登录与断线重连自动重登两条路径
         try
         {
             return await LoginCoreAsync(token: refreshToken, password: null).ConfigureAwait(false);
         }
         finally
         {
+            IsLoggingIn = false; // 令牌登录结束（成败都算），/login/status 恢复报告真实状态
             _loginGate.Release();
         }
     }
@@ -478,6 +485,7 @@ public sealed class SteamSession : IDisposable
             // 忽略
         }
         IsLoggedOn = false;
+        IsLoggingIn = false;
         CancelQrLogin();
     }
 

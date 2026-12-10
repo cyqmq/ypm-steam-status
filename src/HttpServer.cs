@@ -108,6 +108,7 @@ public sealed class HttpServer : IDisposable
                 await WriteJsonAsync(res, 200, new
                 {
                     loggedIn = _session.IsLoggedOn,
+                    loggingIn = _session.IsLoggingIn,
                     accountName = _session.CurrentUsername,
                     qr = new
                     {

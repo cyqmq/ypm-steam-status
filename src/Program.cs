@@ -75,6 +75,12 @@ public static class Program
 
         session.Start();
         http.MessageReceived += status.Apply;
+        // 有保存的令牌时，先置位"正在自动登录"，再起 HTTP 监听。
+        // 否则 HTTP 一起来、令牌登录还没完成的那段窗口里，/login/status 会误报 loggedIn=false，
+        // 插件/宿主可能据此断定"未登录"（实际正在登录，几秒后就绪）。
+        var hasToken = !string.IsNullOrEmpty(config.GetRefreshToken())
+                       && !string.IsNullOrEmpty(config.SteamUsername);
+        if (hasToken) session.IsLoggingIn = true;
         http.Start();
         pipe.MessageReceived += status.Apply;
         pipe.Start();

@@ -240,10 +240,11 @@ async function httpJson(method, path, body) {
 
 async function loginStatus() {
   try {
-    return await httpJson("GET", "/login/status");
+    const s = await httpJson("GET", "/login/status");
+    return { reachable: true, ...s };
   } catch {
-    // 桥接还没起来：按未登录处理，调用方自己决定重试
-    return { loggedIn: false, accountName: "", qr: { state: "idle", challengeUrl: "", error: "" } };
+    // 桥接还没起来（进程冷启动中 / HTTP 未监听）：标记不可达，调用方据此决定继续等
+    return { reachable: false, loggedIn: false, loggingIn: false, accountName: "", qr: { state: "idle", challengeUrl: "", error: "" } };
   }
 }
 
@@ -260,10 +261,23 @@ async function postLoginQr() {
 }
 
 // 宿主启动时 / 插件加载时调用：当前是否已有登录会话。
+//
+// ⚠️ 时序：宿主在插件加载时就调用 account()，但桥接是懒启动的（pump 在 +200ms 才拉起，
+// .NET 冷启动 + 连 Steam 还要几秒）。此时 /login/status 可能返回 loggedIn=false——
+// 但那只是"还没登录完"，不是"未登录"。这里区分三种情况：
+//   · 桥接不可达            → 还在冷启动，继续等；
+//   · loggingIn=true        → 正在用令牌自动登录，继续等；
+//   · 可达且 !loggedIn && !loggingIn → 确定未登录，立即返回 null。
 export async function account() {
-  const s = await loginStatus();
-  if (!s.loggedIn) return null;
-  return { id: s.accountName || "steam", name: s.accountName || "Steam" };
+  if (!(await ensureProc())) return null; // 拉不起来（未授权本机程序等）→ 按未登录
+  const deadline = Date.now() + 15000; // 最长等 15s（桥接冷启动 + Steam 连接 + 令牌登录）
+  for (;;) {
+    const s = await loginStatus();
+    if (s.loggedIn) return { id: s.accountName || "steam", name: s.accountName || "Steam" };
+    if (s.reachable && !s.loggingIn) return null; // 桥接已就绪且明确未登录
+    if (Date.now() >= deadline) return null;
+    await sleep(800);
+  }
 }
 
 // 界面点「登录」时调用：宿主弹出二维码对话框，轮询直到手机扫码确认。
