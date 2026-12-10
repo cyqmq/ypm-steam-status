@@ -112,16 +112,26 @@ async function ensureProc() {
     ]);
   } catch (e) {
     proc = null;
-    host.ui.toast("Steam 桥接启动失败：请在插件菜单勾选「允许运行本机程序」后重新加载");
+    host.ui.toast("Steam 桥接启动失败：请①在插件菜单勾选「允许运行本机程序」；②若用的是 lite 版，需安装 .NET 8 运行时（或改用 full 版）");
     return false;
   }
   // 桥接退出（或崩溃）：清空状态，稍后重试拉起
   proc
     .wait()
-    .then(() => {
+    .then((code) => {
+      const p = proc;
       proc = null;
       procDead = true;
       linked = false;
+      // 进程很快非零退出（例如 lite 版缺 .NET 8 运行时）：给一次明确提示
+      try {
+        const errText = (p && p.errorOutput && p.errorOutput()) || "";
+        if (code !== 0 && /\.NET|hostfxr|You must install|framework/i.test(errText)) {
+          host.ui.toast("桥接需要 .NET 8 运行时：请安装 .NET 8，或改用 full 版（无需 .NET）");
+        }
+      } catch {
+        /* 忽略 */
+      }
       ensureRetry();
     })
     .catch(() => {});

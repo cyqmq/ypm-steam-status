@@ -9,3 +9,6 @@ mingit.zip
 *.zip
 *.user
 .vs/
+
+# 构建产物（lite exe / 发布 zip）
+dist/

@@ -62,7 +62,7 @@ ypm-steam-status/               # 仓库根 = 插件根
 ## 需求
 
 - **YesPlayMusic 3.1.0+**（用到 `playback`、`host.spawn`、`host.player`、`host.ui`）
-- **.NET 8 SDK**（仅构建时需要；发布产物是自包含的，运行不需要）
+- **.NET 8**：构建需要 SDK；**lite 版（默认）运行需要 .NET 8 运行时**，full 版自包含不需要（见「安装」）
 - Windows 10/11；macOS/Linux 的桥接可用（Unix 域套接字，但插件内置的 `--hidden` + HTTP 路径以 Windows 为主）
 - 一个愿意用来登录 Steam 的账号
 
@@ -73,14 +73,22 @@ ypm-steam-status/               # 仓库根 = 插件根
 ```powershell
 cd src
 dotnet build -c Release                                  # 编译检查
+
+# full 版（自包含，带 .NET 8 运行时，约 36 MB，运行无需装 .NET）
 dotnet publish -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o ..\publish
+Copy-Item ..\publish\ypm-steam-bridge.exe ..\bridge\ -Force      # 拷到仓库根 bridge\
+
+# lite 版（framework-dependent，不带运行时，约 8.9 MB，需目标机装 .NET 8）
+dotnet publish -c Release -r win-x64 --self-contained false `
+  -p:PublishSingleFile=true -o ..\dist\bridge-lite
 ```
 
-产物：`publish\ypm-steam-bridge.exe`（约 36 MB，单文件、自包含，运行无需 .NET）。
-把它拷到仓库根的 `bridge\ypm-steam-bridge.exe`，仓库根就是一个完整的可安装插件。
+- **full**（`bridge\ypm-steam-bridge.exe`）：单文件、自包含，**运行无需 .NET**，但 zip 约 31 MB。
+- **lite**（`dist\bridge-lite\ypm-steam-bridge.exe`）：**需目标机器装 .NET 8 运行时**，zip 约 2.9 MB。
 
 > 依赖 SteamKit2 **3.5.0**（3.5.1 只有 alpha，请勿引用）+ QRCoder **1.6.0**（生成扫码登录的二维码，纯托管）。
+> 注意：SteamKit2 的 CM 连接用 `ProtocolTypes.WebSocket`（不是默认的 `Tcp`）——国内直连下 TCP 27017 常被防火墙切断，WebSocket（443）能连。
 
 ---
 
@@ -109,30 +117,36 @@ dotnet publish -c Release -r win-x64 --self-contained true `
 
 ## 三、安装插件到 YesPlayMusic
 
-> **先说体积**：本插件的发布包约 **31 MB**，因为它把桥接程序 `bridge/ypm-steam-bridge.exe`（自包含 .NET 运行时，**约 36 MB**，装了就不用另装 .NET）一起打包进去了。这不是插件代码，是 .NET 运行时。
->
-> 所以**装得快慢取决于网络，不取决于插件本身**。下面两种方式都能装，按你的网络选：
+本插件提供**两个版本**（插件代码相同，只是桥接程序的打包方式不同）：
+
+| 版本 | zip 大小 | 运行依赖 | 适合 |
+| --- | --- | --- | --- |
+| **lite**（默认） | **~2.9 MB** | **需装 .NET 8 运行时** | 已装 .NET 8 的人；下载快 |
+| **full** | ~31 MB | 自包含，无需装 .NET | 没装 .NET 8 的人；下载慢 |
+
+> **默认（仓库地址直装）装的是 lite 版**。想要 full 版（不依赖 .NET），从本仓库 Releases 里下载 `ypm-steam-status-v0.3.3-full.zip`。
+> 两个版本的桥接程序**代码完全相同**（都用 WebSocket 连 Steam），只是 full 把 .NET 8 运行时打进了 exe——所以 lite 小、full 大。
 
 ### 方式 A（推荐，最稳）：用 Releases 里的 zip 本地安装
 
-YPM 的"从仓库安装"是**由 YPM 自己下载整个发布包**，网络不好时这一步会**长时间卡在「读取中」**（看起来像死了，其实是在慢慢下）。改用本地安装就绕开它：
+YPM 的"从仓库安装"是**由 YPM 自己下载发布包**，网络不好时这一步会**长时间卡在「读取中」**（看起来像死了，其实是在慢慢下）。本地安装绕开它：
 
-1. 浏览器打开 <https://github.com/cyqmq/ypm-steam-status/releases/latest>，下载里面的 `ypm-steam-status-vX.Y.Z.zip`（浏览器有自己的进度条，能看清有没有在动）；
-2. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」** → 选择 **从本地 `.zip` 安装**（或"安装本地插件"）→ 选中刚才下载的 zip；
+1. 浏览器打开 <https://github.com/cyqmq/ypm-steam-status/releases/latest>，下载 **lite** zip（~2.9 MB，快）；**如果没装 .NET 8**，去 [full 版](https://github.com/cyqmq/ypm-steam-status/releases/tag/v0.3.3-full) 下载 `ypm-steam-status-v0.3.3-full.zip`；
+2. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」** → 选择 **从本地 `.zip` 安装** → 选中刚下载的 zip；
 3. **首次**：在插件卡片 ⋯ 菜单里勾选 **「允许运行本机程序」**（`host.spawn` 需要这个授权），再重新加载一次；
 4. （可选）在 插件设置 里填 **状态模板**。
 
 更新也一样：下载新版本的 zip，再用本地安装（已装的会是「替换」，设置和登录令牌保留）。
 
-### 方式 B：从 GitHub 仓库地址直装（一键，但慢网络会久）
+### 方式 B：从 GitHub 仓库地址直装（默认 lite，快）
 
 1. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」**；
 2. 粘贴仓库地址 `github.com/cyqmq/ypm-steam-status`（或 `https://github.com/cyqmq/ypm-steam-status`）→ **安装**；
-3. 装完同样记得勾选 **「允许运行本机程序」**（见方式 A 第 3 步）。
+3. 装完记得勾选 **「允许运行本机程序」**（见方式 A 第 3 步）。
 
-> **⚠️ 直装为什么会"卡"：** YPM 走 `api.github.com` 取到最新发布后，会**下载那个 ~31 MB 的 zip**。国内直连 GitHub 的下载 CDN 常常只有 **几十 KB/s**，31 MB 可能要**几十分钟**，而 YPM 这一步只显示「读取中」、没有进度条——**看着像卡死，其实是在下**。
+> **⚠️ lite 版需要 .NET 8 运行时**：`releases/latest` 现在是 lite 版（~2.9 MB，直装很快）。**但 lite 版需要目标机器已安装 [.NET 8 运行时](https://dotnet.microsoft.com/download/dotnet/8.0)**，否则桥接会起不来（提示"需要安装 .NET"）。没装 .NET 8 的人请改用 full 版（方式 A）。
 >
-> **判断/解决：** 如果「读取中」卡了超过一两分钟不动，**别干等**，换回**方式 A**（浏览器下载 zip，能看到进度）。netease 那种纯 JS 插件只有几十 KB，所以它秒装不卡；本插件带 36 MB 的桥接程序，天生就大。
+> **为什么以前会"卡读取中"**：过去 `releases/latest` 是 full 版（31 MB），而国内直连 GitHub 的下载 CDN 常常只有几十 KB/s，31 MB 要几十分钟，YPM 只显示「读取中」没进度条——看着像卡死。改成默认 lite 版后，直装基本秒级。
 
 ### 方式 C：本地文件夹安装（开发者）
 
