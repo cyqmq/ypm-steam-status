@@ -36,14 +36,17 @@ function estPos() {
   return cur.playing ? cur.position + (Date.now() - cur.at) : cur.position;
 }
 function activeLyric() {
-  if (!lyricLines.length) return "";
+  const n = lyricLines.length;
+  if (!n) return "";
   const pos = estPos();
-  let line = "";
-  for (const l of lyricLines) {
-    if ((l.start ?? 0) <= pos) line = l.text || "";
-    else break;
+  // 二分找"最后一条 start <= pos"的行（lyricLines 已按 start 升序）
+  let lo = 0, hi = n - 1, idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if ((lyricLines[mid].start ?? 0) <= pos) { idx = mid; lo = mid + 1; }
+    else hi = mid - 1;
   }
-  return line;
+  return idx >= 0 ? (lyricLines[idx].text || "") : "";
 }
 function setLyrics(snapshot) {
   const lines = snapshot?.lyrics?.lines;
@@ -319,8 +322,8 @@ setTimeout(async () => {
   if (!ok) ensureRetry();
 }, 200);
 
-// 歌词模式：每 500ms 估算当前歌词行，变化时推送（仅播放中，避免空转）。
+// 歌词模式：每 500ms 估算当前歌词行，变化时推送（仅播放中且桥接连通，避免空转/无谓请求）。
 setInterval(async () => {
-  if (!lyricMode() || !cur.playing) return;
+  if (!lyricMode() || !cur.playing || !linked) return;
   await sendCurrent();
 }, 500);

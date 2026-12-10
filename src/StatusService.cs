@@ -2,15 +2,22 @@ namespace YpmSteamBridge;
 
 /// <summary>
 /// 状态服务：持有最新一条播放状态，登录成功后 / 新状态到达时合成文本并推送到 Steam。
-/// 推送去重（同文本不重发），并支持"暂停时清状态""真实游戏时暂停推送"。
+/// 推送去重（同文本不重发）+ 节流合并（最短间隔内只发最新文本，保证不会丢最后一次）+
+/// "暂停时清状态""真实游戏时暂停推送"。
 /// </summary>
 public sealed class StatusService
 {
+    /// <summary>两次真实推送的最小间隔。歌词模式下歌词行变化很频繁，避免向 Steam 高频请求。</summary>
+    private static readonly TimeSpan MinPushInterval = TimeSpan.FromMilliseconds(1500);
+
     private readonly SteamSession _session;
     private readonly Config _config;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _pushLock = new();
     private PlaybackState? _state;
     private string? _lastPushed;
+    private string? _pendingText;   // 待推送的最新文本
+    private bool _pumpRunning;      // 是否已有一个推送循环在跑
+    private DateTime _lastPushUtc = DateTime.MinValue;
 
     public StatusService(SteamSession session, Config config)
     {
@@ -23,7 +30,7 @@ public sealed class StatusService
     {
         ApplySettings(state);
         _state = state;
-        _ = PushAsync();
+        RequestPush();
     }
 
     /// <summary>把插件随状态带来的设置项落盘（只在有变化时写，避免频繁 IO）。</summary>
@@ -48,7 +55,7 @@ public sealed class StatusService
     }
 
     /// <summary>登录成功：把最近一次状态（若有）补推上去。</summary>
-    public void OnLoginSucceeded() => _ = PushAsync();
+    public void OnLoginSucceeded() => RequestPush();
 
     private string? Compose()
     {
@@ -58,33 +65,79 @@ public sealed class StatusService
         return StatusFormatter.Compose(state, state.Format ?? _config.Template);
     }
 
-    private async Task PushAsync()
+    /// <summary>
+    /// 请求一次推送：算出最新文本，交给"泵"按最小间隔发出。
+    /// 并发调用只会合并成一次实际推送（总是最新文本），不会排队阻塞调用方。
+    /// </summary>
+    private void RequestPush()
     {
-        if (!await _gate.WaitAsync(0).ConfigureAwait(false)) return; // 已经在推，跳过（新状态已写入 _state）
+        if (!_session.IsLoggedOn) return;
+
+        string text;
+        if (_config.PauseWhenRealGame && _session.IsRealGameActive)
+            text = string.Empty; // 在玩真实 Steam 游戏：不覆盖
+        else
+            text = Compose() ?? string.Empty;
+
+        if (text == _lastPushed) return;
+
+        bool needPump;
+        lock (_pushLock)
+        {
+            _pendingText = text;
+            needPump = !_pumpRunning;
+            if (needPump) _pumpRunning = true;
+        }
+        if (needPump) _ = PumpAsync();
+    }
+
+    /// <summary>
+    /// 推送循环：每次取"最新"待推文本，遵守最小间隔，直到没有新的为止。
+    /// 间隔内累积的更新会被合并掉（只发最后一条），因此末次变更不会被丢弃。
+    /// </summary>
+    private async Task PumpAsync()
+    {
         try
         {
-            if (!_session.IsLoggedOn) return;
-
-            if (_config.PauseWhenRealGame && _session.IsRealGameActive)
+            while (true)
             {
-                await _session.SetStatusAsync(string.Empty).ConfigureAwait(false);
-                _lastPushed = string.Empty;
-                return;
-            }
+                string? pending;
+                lock (_pushLock)
+                {
+                    pending = _pendingText;
+                    _pendingText = null;
+                }
+                if (pending is null)
+                {
+                    lock (_pushLock) _pumpRunning = false;
+                    return;
+                }
+                var text = pending;
 
-            var text = Compose() ?? string.Empty;
-            if (text == _lastPushed) return;
-            await _session.SetStatusAsync(text).ConfigureAwait(false);
-            _lastPushed = text;
-            Logger.Info(text.Length == 0 ? "状态已清除" : $"状态已更新: {text}");
+                var wait = MinPushInterval - (DateTime.UtcNow - _lastPushUtc);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait).ConfigureAwait(false);
+
+                // 等待期间若又来了更新，先重排队，保证发的是最新文本
+                lock (_pushLock)
+                {
+                    if (_pendingText is not null) continue;
+                }
+                if (text == _lastPushed) continue;
+
+                await _session.SetStatusAsync(text);
+                _lastPushed = text;
+                _lastPushUtc = DateTime.UtcNow;
+                Logger.Info(text.Length == 0 ? "状态已清除" : $"状态已更新: {text}");
+            }
         }
         catch (Exception ex)
         {
             Logger.Warn($"更新状态失败: {ex.Message}");
-        }
-        finally
-        {
-            _gate.Release();
+            lock (_pushLock)
+            {
+                _pendingText = null;
+                _pumpRunning = false;
+            }
         }
     }
 }
