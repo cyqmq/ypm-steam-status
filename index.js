@@ -19,14 +19,50 @@ let spawnTries = 0;
 let retryTimer = null;
 let started = false;
 
+// ── 歌词行跟踪 ──
+// Steam 状态是静态字符串，歌词却逐行随时间变化。插件按本地时钟估算当前播放位置，
+// 找到"当前歌词行"（最后一条 start<=pos 的行），行变化时推送给桥接。
+let cur = { track: null, playing: false, position: 0, at: 0 }; // 最近一次播放参考（at=收到时刻）
+let lyricLines = [];    // 当前歌曲的歌词行（按 start 升序）
+let lastLyric = null;   // 上一次发送的歌词行（去重）
+let lastTrackKey = "";  // 上一次的歌曲标识（换歌时重置歌词状态）
+
+function lyricMode() { return host.setting("lyricMode") === "on"; } // 「开」=on，默认 "" = 关
+function trackKey() {
+  const t = cur.track;
+  return t ? String(t.id ?? "") + "|" + String(t.name ?? "") : "";
+}
+function estPos() {
+  return cur.playing ? cur.position + (Date.now() - cur.at) : cur.position;
+}
+function activeLyric() {
+  if (!lyricLines.length) return "";
+  const pos = estPos();
+  let line = "";
+  for (const l of lyricLines) {
+    if ((l.start ?? 0) <= pos) line = l.text || "";
+    else break;
+  }
+  return line;
+}
+function setLyrics(snapshot) {
+  const lines = snapshot?.lyrics?.lines;
+  lyricLines = Array.isArray(lines) ? lines.slice().sort((a, b) => (a.start ?? 0) - (b.start ?? 0)) : [];
+}
+
 // 把播放状态整理成桥接程序认识的紧凑状态对象
-function toState({ track, playing, position } = {}) {
+function toState({ track, playing, position } = {}, lyric = null) {
+  const custom = host.setting("statusFormat");
+  const on = lyricMode();
+  // 歌词模式：有歌词行 → 用 {lyric} 模板（用户模板里若含 {lyric} 则用它的）；没歌词行 → 退回歌曲模板
+  const hasLyric = on && typeof lyric === "string" && lyric.length > 0;
   const state = {
     type: "status",
     playing: playing === true,
     track: null,
     positionMs: Number(position) || 0,
-    format: host.setting("statusFormat"),
+    format: hasLyric ? (custom.includes("{lyric}") ? custom : "{lyric}") : custom,
+    lyric: hasLyric ? lyric : null,
     // 设置项为 select：「开」= ""（含未设置，即默认开），「关」= "off"（与 taskbar-lyrics 一致）
     clearOnPause: host.setting("clearOnPause") !== "off",
     pauseWhenRealGame: host.setting("pauseWhenRealGame") !== "off",
@@ -105,16 +141,44 @@ async function send(state) {
   }
 }
 
-// 拉起桥接并补发一次当前播放状态（若正在放歌）
-async function pump() {
+// 拉最新快照（播放 + 歌词），更新本地参考，不发送。
+async function refresh() {
   if (!(await ensureProc())) return false;
   try {
     const st = await host.player.current();
-    await send(toState({ track: st?.track ?? null, playing: st?.playing, position: st?.position }));
-  } catch (e) {
+    if (st) cur = { track: st.track ?? null, playing: st.playing === true, position: Number(st.position) || 0, at: Date.now() };
+    try { setLyrics(await host.player.lyrics()); } catch { /* 无歌词权限/没在放 */ }
+  } catch {
     // 没在放、或权限缺失：忽略
   }
   return linked;
+}
+
+// 拉起桥接并补发一次当前状态（若正在放歌）
+async function pump() {
+  const ok = await refresh();
+  await sendCurrent();
+  return ok;
+}
+
+// 按当前播放状态发送到桥接；歌词模式下只在歌词行变化时才发（其余交给桥接端去重）。
+async function sendCurrent() {
+  const on = lyricMode();
+  const key = trackKey();
+  if (key !== lastTrackKey) {
+    lastTrackKey = key;
+    lastLyric = null;
+    lyricLines = []; // 换歌：清空旧歌词，等 lyricsChanged / host.player.lyrics() 填充
+  }
+  if (on && cur.playing && key) {
+    const ly = activeLyric();
+    if (ly === lastLyric) return; // 没变（含都为空），不发
+    lastLyric = ly;
+    await send(toState({ track: cur.track, playing: cur.playing, position: estPos() }, ly));
+  } else {
+    lastLyric = null;
+    await send(toState({ track: cur.track, playing: cur.playing, position: estPos() }));
+  }
 }
 
 function ensureRetry() {
@@ -235,8 +299,16 @@ export async function signOut() {
 
 // 播放状态一变就发出去。track 为 null 表示什么都没在放（桥接程序会清除状态）。
 export async function playback(state) {
-  await pump();
-  await send(toState(state ?? {}));
+  const st = state ?? {};
+  cur = { track: st.track ?? null, playing: st.playing === true, position: Number(st.position) || 0, at: Date.now() };
+  await ensureProc();
+  await sendCurrent();
+}
+
+// 歌词加载/变化时触发：更新歌词行，并立即按当前进度刷新一次状态。
+export async function lyricsChanged(snapshot) {
+  setLyrics(snapshot);
+  await sendCurrent();
 }
 
 // 插件加载即启动链路（顶层不做网络请求，放进 setTimeout）。
@@ -246,3 +318,9 @@ setTimeout(async () => {
   const ok = await pump();
   if (!ok) ensureRetry();
 }, 200);
+
+// 歌词模式：每 500ms 估算当前歌词行，变化时推送（仅播放中，避免空转）。
+setInterval(async () => {
+  if (!lyricMode() || !cur.playing) return;
+  await sendCurrent();
+}, 500);

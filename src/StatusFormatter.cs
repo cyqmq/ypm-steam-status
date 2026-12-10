@@ -16,10 +16,10 @@ public static class StatusFormatter
     {
         if (state.Track is not { } track || string.IsNullOrWhiteSpace(track.Name)) return null;
         var tpl = string.IsNullOrWhiteSpace(template) ? DefaultTemplate : template;
-        return Normalize(Expand(tpl, track));
+        return Normalize(Expand(tpl, track, state.Lyric));
     }
 
-    private static string Expand(string template, TrackInfo track)
+    private static string Expand(string template, TrackInfo track, string? lyric)
     {
         // 单趟扫描：替换进去的文本不会被再次当作模板解释（防止歌名恰好是 {song} 之类）。
         return Placeholder.Replace(template, m => m.Value switch
@@ -27,6 +27,7 @@ public static class StatusFormatter
             "{song}" => track.Name,
             "{artist}" => track.Artist,
             "{album}" => track.Album,
+            "{lyric}" => lyric ?? "",
             "{sep}" => " · ",
             _ => string.Empty, // 不认识的占位符展开为空
         }).Trim();

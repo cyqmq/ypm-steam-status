@@ -16,6 +16,9 @@ public sealed class PlaybackState
 
     /// <summary>插件设置：玩真实 Steam 游戏时暂停推送；null=不改配置。</summary>
     public bool? PauseWhenRealGame { get; set; }
+
+    /// <summary>当前歌词行（插件在歌词模式下算好发来）；为空/未启用时为 null。</summary>
+    public string? Lyric { get; set; }
 }
 
 public sealed class TrackInfo
