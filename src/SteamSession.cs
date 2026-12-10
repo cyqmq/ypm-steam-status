@@ -28,7 +28,7 @@ public sealed class SteamSession : IDisposable
     private CallbackManager? _callbacks;
     private SteamUser? _user;
     private SteamFriends? _friends;
-    private ProtocolTypes _protocol = ProtocolTypes.Tcp;
+    private ProtocolTypes _protocol = ProtocolTypes.WebSocket; // 走 443/WebSocket；纯 TCP(27017) 在部分网络被墙，WS 可穿
     private volatile bool _isRunning;
     private volatile bool _reconnectRunning;
     private TaskCompletionSource<string>? _guardTcs;
