@@ -109,14 +109,32 @@ dotnet publish -c Release -r win-x64 --self-contained true `
 
 ## 三、安装插件到 YesPlayMusic
 
-**方式 A（推荐）：从 GitHub 安装**
+> **先说体积**：本插件的发布包约 **31 MB**，因为它把桥接程序 `bridge/ypm-steam-bridge.exe`（自包含 .NET 运行时，**约 36 MB**，装了就不用另装 .NET）一起打包进去了。这不是插件代码，是 .NET 运行时。
+>
+> 所以**装得快慢取决于网络，不取决于插件本身**。下面两种方式都能装，按你的网络选：
 
-1. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」**；
-2. 粘贴仓库地址 `github.com/cyqmq/ypm-steam-status`（或 `https://github.com/cyqmq/ypm-steam-status`）→ **安装**；
+### 方式 A（推荐，最稳）：用 Releases 里的 zip 本地安装
+
+YPM 的"从仓库安装"是**由 YPM 自己下载整个发布包**，网络不好时这一步会**长时间卡在「读取中」**（看起来像死了，其实是在慢慢下）。改用本地安装就绕开它：
+
+1. 浏览器打开 <https://github.com/cyqmq/ypm-steam-status/releases/latest>，下载里面的 `ypm-steam-status-vX.Y.Z.zip`（浏览器有自己的进度条，能看清有没有在动）；
+2. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」** → 选择 **从本地 `.zip` 安装**（或"安装本地插件"）→ 选中刚才下载的 zip；
 3. **首次**：在插件卡片 ⋯ 菜单里勾选 **「允许运行本机程序」**（`host.spawn` 需要这个授权），再重新加载一次；
 4. （可选）在 插件设置 里填 **状态模板**。
 
-**方式 B：本地文件夹安装**
+更新也一样：下载新版本的 zip，再用本地安装（已装的会是「替换」，设置和登录令牌保留）。
+
+### 方式 B：从 GitHub 仓库地址直装（一键，但慢网络会久）
+
+1. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」**；
+2. 粘贴仓库地址 `github.com/cyqmq/ypm-steam-status`（或 `https://github.com/cyqmq/ypm-steam-status`）→ **安装**；
+3. 装完同样记得勾选 **「允许运行本机程序」**（见方式 A 第 3 步）。
+
+> **⚠️ 直装为什么会"卡"：** YPM 走 `api.github.com` 取到最新发布后，会**下载那个 ~31 MB 的 zip**。国内直连 GitHub 的下载 CDN 常常只有 **几十 KB/s**，31 MB 可能要**几十分钟**，而 YPM 这一步只显示「读取中」、没有进度条——**看着像卡死，其实是在下**。
+>
+> **判断/解决：** 如果「读取中」卡了超过一两分钟不动，**别干等**，换回**方式 A**（浏览器下载 zip，能看到进度）。netease 那种纯 JS 插件只有几十 KB，所以它秒装不卡；本插件带 36 MB 的桥接程序，天生就大。
+
+### 方式 C：本地文件夹安装（开发者）
 
 1. 打开 YesPlayMusic → **设置 → 插件 →「打开插件目录」**；
 2. 把本仓库根文件夹**整个复制**到 `plugins/cyqmq.steam-status/`（含 `bridge\ypm-steam-bridge.exe`）；
