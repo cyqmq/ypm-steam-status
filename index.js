@@ -24,14 +24,15 @@ let started = false;
 // 找到"当前歌词行"（最后一条 start<=pos 的行），行变化时推送给桥接。
 let cur = { track: null, playing: false, position: 0, at: 0 }; // 最近一次播放参考（at=收到时刻）
 let lyricLines = [];    // 当前歌曲的歌词行（按 start 升序）
+let lyricTrackId = "";  // lyricLines 当前属于哪首歌的 id（换歌/启动时据此避免误清已加载的歌词）
 let lastLyric = null;   // 上一次发送的歌词行（去重）
 let lastTrackKey = "";  // 上一次的歌曲标识（换歌时重置歌词状态）
 
 function lyricMode() { return host.setting("lyricMode") === "on"; } // 「开」=on，默认 "" = 关
-function trackKey() {
-  const t = cur.track;
+function keyOfTrack(t) {
   return t ? String(t.id ?? "") + "|" + String(t.name ?? "") : "";
 }
+function trackKey() { return keyOfTrack(cur.track); }
 function estPos() {
   return cur.playing ? cur.position + (Date.now() - cur.at) : cur.position;
 }
@@ -51,6 +52,10 @@ function activeLyric() {
 function setLyrics(snapshot) {
   const lines = snapshot?.lyrics?.lines;
   lyricLines = Array.isArray(lines) ? lines.slice().sort((a, b) => (a.start ?? 0) - (b.start ?? 0)) : [];
+  // 记录这批歌词属于哪首歌的 id：优先用快照自带的 track，否则用当前播放的曲目
+  // （只比 id，避免快照 track 缺 name 等字段导致误判；换歌/启动时据此避免误清刚加载好的歌词）
+  const st = snapshot?.track;
+  lyricTrackId = String((st && st.id != null) ? st.id : (cur.track && cur.track.id != null) ? cur.track.id : "");
 }
 
 // 把播放状态整理成桥接程序认识的紧凑状态对象
@@ -181,7 +186,10 @@ async function sendCurrent() {
   if (key !== lastTrackKey) {
     lastTrackKey = key;
     lastLyric = null;
-    lyricLines = []; // 换歌：清空旧歌词，等 lyricsChanged / host.player.lyrics() 填充
+    // 只有"已记录的歌词属于另一首歌"才清空；启动时歌词可能刚被 refresh() 填好
+    // （lyricTrackId 已等于当前曲目 id），绝不能清掉，否则 lyricsChanged 不会再触发 → 歌词永远为空
+    const curId = cur.track && cur.track.id != null ? String(cur.track.id) : "";
+    if (lyricTrackId && lyricTrackId !== curId) lyricLines = [];
   }
   if (on && cur.playing && key) {
     const ly = activeLyric();
