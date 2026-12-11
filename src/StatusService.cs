@@ -73,12 +73,12 @@ public sealed class StatusService
     {
         if (!_session.IsLoggedOn) return;
 
-        string text;
-        if (_config.PauseWhenRealGame && _session.IsRealGameActive)
-            text = string.Empty; // 在玩真实 Steam 游戏：不覆盖
-        else
-            text = Compose() ?? string.Empty;
+        // 在玩真实 Steam 游戏：完全不碰状态。这里不能发"清空"消息——那会把真实游戏的
+        // "正在玩"状态也一并清掉（与「不覆盖其游戏状态」的语义正好相反）。
+        // 游戏结束由 RealGameStateChanged(false) 触发补推音乐状态。
+        if (_config.PauseWhenRealGame && _session.IsRealGameActive) return;
 
+        string text = Compose() ?? string.Empty;
         if (text == _lastPushed) return;
 
         bool needPump;

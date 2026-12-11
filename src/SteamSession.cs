@@ -645,12 +645,31 @@ public sealed class SteamSession : IDisposable
 
     // ── 状态推送 ──
 
-    /// <summary>设置"正在玩"状态文字；传空串则清除。</summary>
-    public Task SetStatusAsync(string text)
+    /// <summary>
+    /// 设置"正在玩"状态文字；传空串则清除。
+    /// 自定义文字必须先"清场"再发：直接发带 game_extra_info 的消息 Steam 常常不显示。
+    /// 与 ArchiSteamFarm 的 PlayGames 一致——先发一条空的 games_played，稍等 Steam 处理，
+    /// 再发带文字的（那里注释为 "workaround the Steam network broken behaviour"）。
+    /// </summary>
+    public async Task SetStatusAsync(string text)
     {
-        if (!IsLoggedOn || _client is null) return Task.CompletedTask;
-        if (text == _currentStatus) return Task.CompletedTask;
+        if (!IsLoggedOn || _client is null) return;
+        if (text == _currentStatus) return;
 
+        if (!string.IsNullOrEmpty(text))
+        {
+            SendGamesPlayed(string.Empty);
+            await Task.Delay(TimeSpan.FromMilliseconds(1000)).ConfigureAwait(false);
+            if (!IsLoggedOn) return;
+        }
+
+        SendGamesPlayed(text);
+        _currentStatus = text;
+    }
+
+    /// <summary>发一条 CMsgClientGamesPlayed（text 为空 = 清掉"正在玩"）。</summary>
+    private void SendGamesPlayed(string text)
+    {
         var request = new ClientMsgProtobuf<CMsgClientGamesPlayed>(EMsg.ClientGamesPlayedWithDataBlob)
         {
             Body = { client_os_type = unchecked((uint)EOSType.Windows10) },
@@ -667,9 +686,7 @@ public sealed class SteamSession : IDisposable
                 },
             });
         }
-        _client.Send(request);
-        _currentStatus = text;
-        return Task.CompletedTask;
+        _client!.Send(request);
     }
 
     // ── 内部 ──
