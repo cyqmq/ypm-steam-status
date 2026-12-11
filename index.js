@@ -373,6 +373,13 @@ export async function signIn() {
   if (!(await pump())) {
     throw err("signIn", "无法启动 Steam 桥接程序，请先在插件菜单勾选「允许运行本机程序」后重新加载");
   }
+  // 桥接可能已经登录（典型：断网启动 → 网络恢复后令牌自动重登成功），但宿主仍缓存着"未登录"。
+  // 此时直接返回，避免白做一遍扫码登录（否则会发起一个多余的 QR 会话）。
+  const cur = await loginStatus();
+  if (cur.loggedIn) {
+    host.ui.toast("Steam 已登录");
+    return { id: cur.accountName || "steam", name: cur.accountName || "Steam" };
+  }
   const start = await postLoginQr();
   if (!start.ok || !start.challengeUrl) {
     throw err("signIn", start.error || "Steam 没有返回登录二维码");

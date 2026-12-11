@@ -102,6 +102,11 @@ public static class Program
         var token = config.GetRefreshToken();
         if (!string.IsNullOrEmpty(token) && !string.IsNullOrEmpty(config.SteamUsername))
         {
+            // 让断线/断网重连后能用令牌自动重登。否则 OnConnected 的自动重登条件
+            // （RefreshTokenForReconnect 非空）永远不满足：断网启动→令牌登录失败→
+            // 网络恢复→重连成功→却不会重新登录，用户会一直卡在「未登录」。
+            // （Steam 刷新令牌可复用，直接用保存的令牌即可，登录成功后再由下面保存新令牌。）
+            session.RefreshTokenForReconnect = token;
             Console.WriteLine("尝试用保存的会话自动登录...");
             loggedIn = await session.LoginWithTokenAsync(config.SteamUsername, token);
             if (!loggedIn) Console.WriteLine($"自动登录失败: {session.LoginError}");
