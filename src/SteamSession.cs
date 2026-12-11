@@ -264,7 +264,8 @@ public sealed class SteamSession : IDisposable
             LoginError = "Steam 连接尚未初始化";
             return false;
         }
-        if (!await WaitForConnectionAsync().ConfigureAwait(false))
+        // 启动/重连的令牌登录：给更长的连接窗口（内部会补发 Connect），慢网络/端点切换更可能成功。
+        if (!await WaitForConnectionAsync(30000).ConfigureAwait(false))
         {
             LoginError = "无法连接到 Steam 服务器";
             return false;
@@ -544,8 +545,26 @@ public sealed class SteamSession : IDisposable
                 await Task.Delay(TimeSpan.FromSeconds(delay)).ConfigureAwait(false);
                 if (_client?.IsConnected == true) break;
                 Logger.Info($"正在重连 Steam（退避 {delay}s）...");
-                _client?.Connect();
-                var connected = await Task.Run(() => _connected.Wait(TimeSpan.FromSeconds(20))).ConfigureAwait(false);
+                // Connect 可能抛（连接进行中/状态异常等）：必须就地捕获，否则外层 catch 会把
+                // 整个重连循环杀掉 -> 桥接从此不再重连，卡在"无法连接到 Steam 服务器"。
+                try
+                {
+                    _client?.Connect();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"发起 Steam 连接异常: {ex.Message}");
+                }
+                bool connected;
+                try
+                {
+                    connected = await Task.Run(() => _connected.Wait(TimeSpan.FromSeconds(20))).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"等待 Steam 连接异常: {ex.Message}");
+                    connected = false;
+                }
                 if (connected) break;
                 delay = Math.Min(delay * 2, ReconnectMaxSeconds);
             }
@@ -694,7 +713,24 @@ public sealed class SteamSession : IDisposable
     private async Task<bool> WaitForConnectionAsync(int timeoutMs = 15000)
     {
         if (IsConnected) return true;
-        return await Task.Run(() => _connected.Wait(timeoutMs)).ConfigureAwait(false);
+        // 网络刚恢复 / DNS 慢 / Steam 端点切换时，一次 Connect 可能失败或很慢。
+        // 在超时内轮询并主动补发 Connect，避免"启动时连不上就彻底失败"（要重载插件才能重试）。
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        var tries = 0;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (IsConnected || _client?.IsConnected == true) return true;
+            var remain = (int)Math.Max(1000, (deadline - DateTime.UtcNow).TotalMilliseconds);
+            if (await Task.Run(() => _connected.Wait(remain)).ConfigureAwait(false)) return true;
+            tries++;
+            if (tries <= 4)
+            {
+                Logger.Info($"Steam 连接尚未就绪，补发连接（{tries}/4）...");
+                try { _client?.Connect(); } catch (Exception ex) { Logger.Warn($"补发连接异常: {ex.Message}"); }
+            }
+        }
+        Logger.Warn($"Steam 连接失败（协议={_protocol}）：可能是断网、DNS 不通、或 Steam 拒绝该账号的连接");
+        return false;
     }
 
     private void CallbackLoop(CancellationToken token)
