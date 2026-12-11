@@ -347,7 +347,11 @@ async function postLoginQr() {
 //   · 可达且 !loggedIn && !loggingIn → 确定未登录，立即返回 null。
 export async function account() {
   if (!(await ensureProc())) return null; // 拉不起来（未授权本机程序等）→ 按未登录
-  const deadline = Date.now() + 15000; // 最长等 15s（桥接冷启动 + Steam 连接 + 令牌登录）
+  // 最长等 45s：桥接冷启动 + WebSocket 连接（v0.3.11 起令牌登录连接窗口为 30s）+ 令牌登录。
+  // 之前只等 15s，桥接在 15~30s 之间登录成功时 account() 已提前返回 null，导致界面显示"未登录"
+  // 但 Steam 状态栏其实已推上（YPM 的账号状态是一次性缓存的，不会自动刷新）。
+  // 只有"正在登录 / 桥接未就绪"才会等这么久；确定未登录时立即返回，不会无故挂起。
+  const deadline = Date.now() + 45000;
   for (;;) {
     const s = await loginStatus();
     if (s.loggedIn) {
