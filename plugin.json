@@ -1,7 +1,7 @@
 {
   "id": "cyqmq.steam-status",
   "name": "Steam 状态",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "把正在听的歌实时同步到 Steam 状态。插件会自动拉起内置的桥接程序（无需手动运行）。",
   "author": "cyqmq",
   "repository": "https://github.com/cyqmq/ypm-steam-status",
@@ -17,7 +17,7 @@
     {
       "key": "statusFormat",
       "label": "状态模板",
-      "help": "支持 {song} {artist} {album} {lyric} {sep}；留空用默认「正在听：{song} - {artist}」"
+      "help": "支持 {song} {artist} {album} {lyric} {sep} {paused}；留空用默认「正在听：{song} - {artist}{paused}」。超长时自动优先丢歌词/专辑/歌手、保住歌名。{paused} 在暂停时追加「(Paused)」"
     },
     {
       "key": "lyricMode",

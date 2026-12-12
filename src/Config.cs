@@ -20,7 +20,7 @@ public sealed class Config
     /// <summary>DPAPI(CurrentUser) 加密后的 Steam 刷新令牌（Base64）。非 Windows 平台为明文 Base64。</summary>
     public string EncryptedRefreshToken { get; set; } = "";
 
-    /// <summary>状态模板（支持 {song} {artist} {album} {sep}）；空 = 用 StatusFormatter.DefaultTemplate。</summary>
+    /// <summary>状态模板（支持 {song} {artist} {album} {lyric} {sep} {paused}）；空 = 用 StatusFormatter.DefaultTemplate。</summary>
     public string Template { get; set; } = "";
 
     /// <summary>暂停时清掉状态（false 则暂停时仍显示歌名）。默认 true。</summary>
