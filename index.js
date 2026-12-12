@@ -489,3 +489,15 @@ setInterval(async () => {
   if (!lyricMode() || !cur.playing || !linked) return;
   await sendCurrent();
 }, 500);
+
+// 设置变更主动推送：YPM 没有"设置已变更"回调，只能轮询。lyricMode / statusFormat / clearOnPause /
+// pauseWhenRealGame 变了就立刻重推一次当前状态（平时只读一次比较，变化时才真正发）。
+// 没有它，播放中把「状态显示歌词」关掉会卡在最后一句歌词——既不退回歌名，也不再推进。
+let lastCfgSig = "";
+setInterval(async () => {
+  if (!linked) return;
+  const sig = [host.setting("lyricMode"), host.setting("statusFormat"), host.setting("clearOnPause"), host.setting("pauseWhenRealGame")].join("|");
+  if (sig === lastCfgSig) return;
+  lastCfgSig = sig;
+  await sendCurrent();
+}, 2000);
