@@ -78,9 +78,15 @@ const MEANINGLESS_LYRICS = new Set([
   "前奏", "间奏", "尾奏", "[前奏]", "[间奏]", "[尾奏]", "（间奏）", "（前奏）", "（尾奏）",
   "instrumental", "no lyrics", "nolyrics", "nolryics", "instrumental music",
 ]);
+
+// 版权/制作信息行：以「编曲:」「制作人：」「作词:」「混音:」等标签开头（整行都是这类元数据）。
+// 常见于歌词末尾的 credit，如「编曲:xxx 制作人:xxx」。
+const CREDIT_LINE = /^\s*(?:\[\d{1,2}:\d{2}(?:\.\d+)?\]\s*)?(?:编曲|作词|作曲|制作人|制作|混音|母带|监制|统筹|企划|文案|发行|出品|录音|和声|和声编写|吉他|贝斯|鼓手|鼓|键盘|钢琴|弦乐|小提琴|大提琴|长笛|萨克斯|编舞|导演|摄影|美术|造型|出品人|总监|总策划|版权|原唱|翻唱|词|曲|op|sp|isrc|arranger|producer|lyricist|lyrics|composer|music|mixing|mix|mastering|recorded|recording|guitar|bass|drums|drum|keyboard|piano|violin|viola|cello|strings)\s*[:：]/i;
+
 function isMeaninglessLyric(line) {
   const s = (line || "").trim();
   if (!s) return true; // 空 = 无歌词
+  if (CREDIT_LINE.test(s)) return true; // 编曲/制作人等信息行
   // 归一化：去空白/标点/括号/引号（便于匹配各种写法），英文转小写
   const n = s.toLowerCase().replace(/[\s（）()\[\]【】.,，。!！?？:：;；·\-—–_~…"“”'‘’]+/g, "");
   if (!n) return true;
