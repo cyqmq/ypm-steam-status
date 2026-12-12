@@ -1,7 +1,7 @@
 {
   "id": "cyqmq.steam-status",
   "name": "Steam 状态",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "description": "把正在听的歌实时同步到 Steam 状态。插件会自动拉起内置的桥接程序（无需手动运行）。",
   "author": "cyqmq",
   "repository": "https://github.com/cyqmq/ypm-steam-status",

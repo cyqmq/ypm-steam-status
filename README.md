@@ -124,14 +124,14 @@ dotnet publish -c Release -r win-x64 --self-contained false `
 | **lite**（默认） | **~2.9 MB** | **需装 .NET 8 运行时** | 已装 .NET 8 的人；下载快 |
 | **full** | ~31 MB | 自包含，无需装 .NET | 没装 .NET 8 的人；下载慢 |
 
-> **默认（仓库地址直装）装的是 lite 版**。想要 full 版（不依赖 .NET），从本仓库 Releases 里下载 `ypm-steam-status-v0.3.13-full.zip`。
+> **默认（仓库地址直装）装的是 lite 版**。想要 full 版（不依赖 .NET），从本仓库 Releases 里下载 `ypm-steam-status-v0.3.14-full.zip`。
 > 两个版本的桥接程序**代码完全相同**（都用 WebSocket 连 Steam），只是 full 把 .NET 8 运行时打进了 exe——所以 lite 小、full 大。
 
 ### 方式 A（推荐，最稳）：用 Releases 里的 zip 本地安装
 
 YPM 的"从仓库安装"是**由 YPM 自己下载发布包**，网络不好时这一步会**长时间卡在「读取中」**（看起来像死了，其实是在慢慢下）。本地安装绕开它：
 
-1. 浏览器打开 <https://github.com/cyqmq/ypm-steam-status/releases/latest>，下载 **lite** zip（~2.9 MB，快）；**如果没装 .NET 8**，去 [full 版](https://github.com/cyqmq/ypm-steam-status/releases/tag/v0.3.13-full) 下载 `ypm-steam-status-v0.3.13-full.zip`；
+1. 浏览器打开 <https://github.com/cyqmq/ypm-steam-status/releases/latest>，下载 **lite** zip（~2.9 MB，快）；**如果没装 .NET 8**，去 [full 版](https://github.com/cyqmq/ypm-steam-status/releases/tag/v0.3.14-full) 下载 `ypm-steam-status-v0.3.14-full.zip`；
 2. 打开 YesPlayMusic → **设置 → 插件 →「安装插件」** → 选择 **从本地 `.zip` 安装** → 选中刚下载的 zip；
 3. **首次**：在插件卡片 ⋯ 菜单里勾选 **「允许运行本机程序」**（`host.spawn` 需要这个授权），再重新加载一次；
 4. （可选）在 插件设置 里填 **状态模板**。
@@ -175,6 +175,8 @@ YPM 的"从仓库安装"是**由 YPM 自己下载发布包**，网络不好时�
 
 原理：Steam 状态是静态文本，插件按本地时钟估算播放进度，算出当前歌词行并推送给桥接（每 500ms 检查一次，仅在行变化时更新，不会频繁刷）。状态模板里也可用 `{lyric}` 占位符自由组合，如 `{lyric} · {song}`。
 
+> **无意义歌词自动退回歌名**：无歌词/纯音乐曲目，YPM 常返回「纯音乐请欣赏」「暂无歌词」等占位行。这些会被当成"无歌词"，状态改显歌名/歌手，而不是把「纯音乐请欣赏」刷到好友列表。已覆盖：纯音乐请欣赏、暂无歌词、无歌词、未找到歌词、instrumental、no lyrics、[前奏]/[间奏]/[尾奏] 等。
+
 > 状态文字按 UTF-8 最多 128 字节（Steam 限制）。超长时**自动按"可省"顺序丢弃次要部分：歌词 → 专辑 → 歌手，始终保住歌名**；只有歌名本身就超长才硬截断。模板里用 `{paused}` 可在暂停（且「暂停时清除状态」关闭）时追加 `(Paused)`。
 
 ---
@@ -192,6 +194,7 @@ YPM 的"从仓库安装"是**由 YPM 自己下载发布包**，网络不好时�
 | `PauseWhenRealGame` | `true` | 本账号在玩真实 Steam 游戏时暂停推送（不覆盖游戏状态） |
 
 > 状态文字按 UTF-8 最多 128 字节（Steam 限制），超长自动**优先保住歌名**（依次丢歌词/专辑/歌手），控制字符会被清洗。
+> 歌词模式下，**无意义歌词行**（如「纯音乐请欣赏」「暂无歌词」「[间奏]」等占位文本）会被当成「无歌词」处理，状态退回显示歌名/歌手，不会把占位文本刷到好友列表。
 > 插件设置里的「状态模板」若填了，会**覆盖**桥接程序的 `Template`。
 
 ---

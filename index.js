@@ -66,11 +66,36 @@ function setLyrics(snapshot) {
 }
 
 // 把播放状态整理成桥接程序认识的紧凑状态对象
+// ── 无意义歌词（纯音乐 / 暂无歌词等占位文本）──
+// YPM 对无歌词、纯音乐曲目常返回「纯音乐请欣赏」「暂无歌词」等占位行。把它们当成真歌词推给
+// Steam 毫无意义（好友列表显示「纯音乐请欣赏」而不是歌名）。识别后视为「无歌词」，让状态
+// 退回歌曲模板（歌名/歌手）。
+const MEANINGLESS_LYRICS = new Set([
+  "纯音乐请欣赏", "纯音乐", "请欣赏", "暂无歌词", "无歌词", "纯音乐无歌词", "纯音乐无词",
+  "未找到歌词", "暂无", "纯音乐请欣赏暂无歌词", "暂无歌词纯音乐", "请欣赏纯音乐",
+  "纯音乐请欣赏无歌词", "无歌词纯音乐请欣赏", "纯音乐请欣赏（无歌词）", "纯音乐无歌词请欣赏",
+  "（纯音乐）", "（暂无歌词）", "[纯音乐]", "[暂无歌词]", "【纯音乐】", "【暂无歌词】",
+  "前奏", "间奏", "尾奏", "[前奏]", "[间奏]", "[尾奏]", "（间奏）", "（前奏）", "（尾奏）",
+  "instrumental", "no lyrics", "nolyrics", "nolryics", "instrumental music",
+]);
+function isMeaninglessLyric(line) {
+  const s = (line || "").trim();
+  if (!s) return true; // 空 = 无歌词
+  // 归一化：去空白/标点/括号/引号（便于匹配各种写法），英文转小写
+  const n = s.toLowerCase().replace(/[\s（）()\[\]【】.,，。!！?？:：;；·\-—–_~…"“”'‘’]+/g, "");
+  if (!n) return true;
+  if (MEANINGLESS_LYRICS.has(n)) return true;
+  if (n.includes("暂无歌词") || n.includes("未找到歌词")) return true;
+  if (n.includes("纯音乐") && n.length <= 8) return true; // 短且含「纯音乐」→ 占位（"纯音乐请欣赏"等）
+  return false;
+}
+
 function toState({ track, playing, position } = {}, lyric = null) {
   const custom = host.setting("statusFormat");
   const on = lyricMode();
-  // 歌词模式：有歌词行 → 用 {lyric} 模板（用户模板里若含 {lyric} 则用它的）；没歌词行 → 退回歌曲模板
-  const hasLyric = on && typeof lyric === "string" && lyric.length > 0;
+  // 歌词模式：有意义歌词行 → 用 {lyric} 模板（用户模板里若含 {lyric} 则用它的）；
+  // 无歌词 / 占位歌词（纯音乐、暂无歌词等）→ 退回歌曲模板
+  const hasLyric = on && isMeaninglessLyric(lyric) === false;
   const state = {
     type: "status",
     playing: playing === true,

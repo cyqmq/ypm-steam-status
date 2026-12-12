@@ -56,7 +56,9 @@ public static class StatusFormatter
             _ => string.Empty, // 不认识的占位符（含 {paused}，稍后单独追加）展开为空
         }).Trim();
 
-        if (drop.Length > 0) text = SeparatorRun.Replace(text, string.Empty);
+        // {lyric} 等占位符可能展开为空（超长丢弃，或插件判定无意义歌词后发空）。此时模板里
+        // 可能残留「· 歌名」「歌名 - 」之类的头尾分隔符，统一清掉。
+        text = SeparatorRun.Replace(text, string.Empty);
         if (hasPaused && !playing) text += " (Paused)";
         return text;
     }
