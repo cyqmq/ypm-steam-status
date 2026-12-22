@@ -29,6 +29,9 @@ public sealed class Config
     /// <summary>本账号在玩真实 Steam 游戏时暂停推送（不覆盖游戏状态）。默认 true。</summary>
     public bool PauseWhenRealGame { get; set; } = true;
 
+    /// <summary>状态更新方式：direct = 直接发（MuSync 模型，无空白）；clearSet = 先清场再发（ASF 模型，有短暂"在线"空白但文字必定刷新）。默认 direct。</summary>
+    public string UpdateMode { get; set; } = "direct";
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,

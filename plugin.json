@@ -1,7 +1,7 @@
 {
   "id": "cyqmq.steam-status",
   "name": "Steam 状态",
-  "version": "0.3.17",
+  "version": "0.3.18",
   "description": "把正在听的歌实时同步到 Steam 状态。插件会自动拉起内置的桥接程序（无需手动运行）。",
   "author": "cyqmq",
   "repository": "https://github.com/cyqmq/ypm-steam-status",
@@ -50,6 +50,17 @@
       "options": [
         { "value": "", "label": "开" },
         { "value": "off", "label": "关" }
+      ]
+    },
+    {
+      "key": "updateMode",
+      "label": "状态更新方式",
+      "type": "select",
+      "default": "",
+      "help": "直接更新（推荐）：不先清空、无空白，歌词切换即时刷新；清空后更新：Steam 必定接受新文字，但每次更新会短暂显示「在线」。若发现状态不刷新再改用后者",
+      "options": [
+        { "value": "", "label": "直接更新（无空白）" },
+        { "value": "clearSet", "label": "清空后更新（防不刷新）" }
       ]
     }
   ]

@@ -45,6 +45,9 @@ public sealed class SteamSession : IDisposable
     public bool IsConnected => _client?.IsConnected ?? false;
     public bool IsLoggedOn { get; private set; }
 
+    /// <summary>状态更新方式：direct = 直接发（MuSync 模型，无空白）；clearSet = 先清场再发（ASF 模型，有短暂空白但文字必定刷新）。</summary>
+    public string UpdateMode { get; set; } = "direct";
+
     /// <summary>正在用保存的令牌自动登录（启动时或断线重连后）。这段时间 <see cref="IsLoggedOn"/>
     /// 可能还是 false，调用方不应据此断定"未登录"；HTTP /login/status 会把本状态报给插件，
     /// 让插件继续等登录结果，而不是立即采信 loggedIn=false。</summary>
@@ -667,20 +670,28 @@ public sealed class SteamSession : IDisposable
     /// <summary>
     /// 设置"正在玩"状态文字；传空串则清除。
     /// 自定义文字必须先"清场"再发：直接发带 game_extra_info 的消息 Steam 常常不显示。
-    /// 与 ArchiSteamFarm 的 PlayGames 一致——先发一条空的 games_played，稍等 Steam 处理，
-    /// 再发带文字的（那里注释为 "workaround the Steam network broken behaviour"）。
+    /// 更新"正在玩"状态文字。direct（默认）= 直接发，不清场、无延迟；
+    /// clearSet = 先发空包清场、等 500ms、再发文字（见下）。
     /// </summary>
     public async Task SetStatusAsync(string text)
     {
         if (!IsLoggedOn || _client is null) return;
         if (text == _currentStatus) return;
 
-        if (!string.IsNullOrEmpty(text))
+        // direct（默认，MuSync 模型）：直接发，不清场、无延迟——歌词/切歌更新不再出现"在线"空白。
+        // MuSync（ZhaoBuyan/MuSync，与本站点同用途、久经实战）用完全相同的
+        // CMsgClientGamesPlayed + Shortcut GameID(ModID=uint.MaxValue) + client_os_type=Windows10，
+        // 每次文本变化都直接 Send、从不清场、无 delay，仅靠 _currentGameName 去重；
+        // 其 GitHub 仓库没有任何"状态不更新/闪烁"issue。v0.3.10 我们曾实测"直接发被忽略"，
+        // 与 MuSync 生产表现相悖，判定为当时测试有干扰（如附带真实游戏/时序），故恢复 direct 为默认。
+        //
+        // clearSet（ASF 模型，兜底）：Steam 网络对同一 Shortcut 的 game_extra_info 原位更新存在
+        // 被忽略的可能，ASF 因此在带自定义名时先发空包再重发（源码注释 "workaround the Steam network
+        // broken behaviour"），间隔 Bot.CallbackSleep=500ms。代价是每次更新约 500ms 的"在线"空白。
+        // 若 direct 在某个账号/客户端上真的不刷新，可切回此模式。
+        if (!string.IsNullOrEmpty(text) && UpdateMode != "direct")
         {
             SendGamesPlayed(string.Empty);
-            // 清场→重发间隔：ArchiSteamFarm 官方用 Bot.CallbackSleep = 500ms（其源码注释注明这是
-            // "workaround the Steam network broken behaviour"）。我们曾用 1000ms 偏保守，把空白放大一倍；
-            // 500ms 有 ASF 长期实战背书，可靠且空白少一半。低于 500ms 无权威依据，不推荐。
             await Task.Delay(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
             if (!IsLoggedOn) return;
         }

@@ -47,10 +47,15 @@ public sealed class StatusService
             _config.PauseWhenRealGame = pause;
             dirty = true;
         }
+        if (state.UpdateMode is { } mode && mode != _config.UpdateMode && (mode is "direct" or "clearSet"))
+        {
+            _config.UpdateMode = mode;
+            dirty = true;
+        }
         if (dirty)
         {
             _config.Save();
-            Logger.Info($"已更新配置: ClearOnPause={_config.ClearOnPause}, PauseWhenRealGame={_config.PauseWhenRealGame}");
+            Logger.Info($"已更新配置: ClearOnPause={_config.ClearOnPause}, PauseWhenRealGame={_config.PauseWhenRealGame}, UpdateMode={_config.UpdateMode}");
         }
     }
 
@@ -124,6 +129,7 @@ public sealed class StatusService
                 }
                 if (text == _lastPushed) continue;
 
+                _session.UpdateMode = _config.UpdateMode;
                 await _session.SetStatusAsync(text);
                 _lastPushed = text;
                 _lastPushUtc = DateTime.UtcNow;

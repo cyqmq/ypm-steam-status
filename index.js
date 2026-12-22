@@ -112,6 +112,7 @@ function toState({ track, playing, position } = {}, lyric = null) {
     // 设置项为 select：「开」= ""（含未设置，即默认开），「关」= "off"（与 taskbar-lyrics 一致）
     clearOnPause: host.setting("clearOnPause") !== "off",
     pauseWhenRealGame: host.setting("pauseWhenRealGame") !== "off",
+    updateMode: host.setting("updateMode") === "clearSet" ? "clearSet" : "direct",
   };
   if (track) {
     const artist = (track.artists ?? [])
@@ -491,12 +492,12 @@ setInterval(async () => {
 }, 500);
 
 // 设置变更主动推送：YPM 没有"设置已变更"回调，只能轮询。lyricMode / statusFormat / clearOnPause /
-// pauseWhenRealGame 变了就立刻重推一次当前状态（平时只读一次比较，变化时才真正发）。
+// pauseWhenRealGame / updateMode 变了就立刻重推一次当前状态（平时只读一次比较，变化时才真正发）。
 // 没有它，播放中把「状态显示歌词」关掉会卡在最后一句歌词——既不退回歌名，也不再推进。
 let lastCfgSig = "";
 setInterval(async () => {
   if (!linked) return;
-  const sig = [host.setting("lyricMode"), host.setting("statusFormat"), host.setting("clearOnPause"), host.setting("pauseWhenRealGame")].join("|");
+  const sig = [host.setting("lyricMode"), host.setting("statusFormat"), host.setting("clearOnPause"), host.setting("pauseWhenRealGame"), host.setting("updateMode")].join("|");
   if (sig === lastCfgSig) return;
   lastCfgSig = sig;
   await sendCurrent();
