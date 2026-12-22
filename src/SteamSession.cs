@@ -678,7 +678,10 @@ public sealed class SteamSession : IDisposable
         if (!string.IsNullOrEmpty(text))
         {
             SendGamesPlayed(string.Empty);
-            await Task.Delay(TimeSpan.FromMilliseconds(1000)).ConfigureAwait(false);
+            // 清场→重发间隔：ArchiSteamFarm 官方用 Bot.CallbackSleep = 500ms（其源码注释注明这是
+            // "workaround the Steam network broken behaviour"）。我们曾用 1000ms 偏保守，把空白放大一倍；
+            // 500ms 有 ASF 长期实战背书，可靠且空白少一半。低于 500ms 无权威依据，不推荐。
+            await Task.Delay(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
             if (!IsLoggedOn) return;
         }
 
